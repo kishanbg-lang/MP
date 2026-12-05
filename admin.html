@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Admin — Review ideas</title>
+  <style>
+    :root { --ink:#1c1f4a; --soft:#5b5f8a; --bg:#f2f3ff; --line:#dcdefa; --ok:#1fb57a; --bad:#ff6b6b; --spark:#ffc93c; }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family:'DM Sans','Segoe UI',sans-serif; background:var(--bg); color:var(--ink); }
+    .wrap { max-width:1000px; margin:0 auto; padding:32px 20px 80px; }
+    h1 { margin:0 0 4px; font-size:2rem; }
+    .sub { color:var(--soft); margin:0 0 20px; }
+    .top { display:flex; flex-wrap:wrap; gap:12px; align-items:center; justify-content:space-between; margin-bottom:20px; }
+    .stats { display:flex; gap:10px; flex-wrap:wrap; }
+    .stat { background:#fff; border:2px solid var(--ink); border-radius:14px; padding:8px 16px; font-weight:700; }
+    .stat small { display:block; color:var(--soft); font-weight:500; }
+    .tabs { display:flex; gap:8px; flex-wrap:wrap; }
+    .tab { padding:8px 16px; border:2px solid var(--ink); border-radius:999px; background:#fff; cursor:pointer; font:inherit; font-weight:500; transition:transform .15s, background .2s; }
+    .tab:hover { transform:translateY(-2px); background:var(--spark); }
+    .tab.active { background:var(--ink); color:#fff; }
+    .item { background:#fff; border:2px solid var(--ink); border-radius:18px; padding:18px 20px; margin-bottom:14px; display:grid; grid-template-columns:1fr auto; gap:14px; transition:transform .2s, box-shadow .2s; }
+    .item:hover { transform:translateY(-3px); box-shadow:5px 6px 0 var(--ink); }
+    .item h3 { margin:0 0 4px; }
+    .meta { color:var(--soft); font-size:.88rem; line-height:1.5; }
+    .desc { margin:8px 0; line-height:1.5; }
+    .badge { display:inline-block; font-size:.75rem; font-weight:700; padding:2px 10px; border-radius:999px; background:#fff3c4; margin-left:8px; }
+    .badge.Approved { background:#c9f3dc; color:#0f6b46; }
+    .badge.Rejected { background:#ffd9d9; color:#a12a2a; }
+    .actions { display:flex; flex-direction:column; gap:8px; justify-content:center; }
+    .actions button { padding:9px 18px; border:2px solid var(--ink); border-radius:12px; font:inherit; font-weight:700; cursor:pointer; transition:transform .15s, box-shadow .15s; box-shadow:0 3px 0 var(--ink); }
+    .actions button:hover { transform:translateY(-2px); box-shadow:0 5px 0 var(--ink); }
+    .actions button:active { transform:translateY(2px); box-shadow:0 1px 0 var(--ink); }
+    .approve { background:var(--ok); color:#fff; } .reject { background:var(--bad); color:#fff; } .reset { background:#fff; } .del { background:var(--ink); color:#fff; }
+    .login { max-width:360px; margin:80px auto; background:#fff; border:2px solid var(--ink); border-radius:20px; padding:28px; box-shadow:8px 8px 0 var(--ink); }
+    .login input { width:100%; padding:12px; border:2px solid var(--line); border-radius:12px; font:inherit; margin:12px 0; }
+    .login button { width:100%; padding:12px; background:var(--spark); border:2px solid var(--ink); border-radius:12px; font:700 1rem inherit; cursor:pointer; }
+    .err { color:#c0392b; font-weight:700; min-height:1.2em; }
+    .empty { padding:40px; text-align:center; border:2px dashed var(--line); border-radius:18px; color:var(--soft); }
+    .hidden { display:none; }
+    @media (max-width:640px) { .item { grid-template-columns:1fr; } .actions { flex-direction:row; } }
+  </style>
+</head>
+<body>
+  <div class="login" id="login">
+    <h2>Admin login</h2>
+    <p class="sub">Enter the admin key set in server.js.</p>
+    <input id="key" type="password" placeholder="Admin key">
+    <button id="loginBtn">Open dashboard</button>
+    <div class="err" id="loginErr"></div>
+  </div>
+
+  <div class="wrap hidden" id="dash">
+    <h1>Review ideas</h1>
+    <p class="sub">Approve or reject what students have submitted.</p>
+    <div class="top">
+      <div class="stats" id="stats"></div>
+      <div class="tabs" id="tabs"></div>
+    </div>
+    <div id="bulk" style="margin-bottom:16px"></div>
+    <div id="list"></div>
+  </div>
+
+  <script>
+    let key = sessionStorage.getItem('adminKey') || '';
+    let ideas = [];
+    let filter = 'All';
+    const STATUSES = ['All', 'Pending', 'Approved', 'Rejected'];
+
+    const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+    async function load() {
+      const res = await fetch('/admin/ideas', { headers: { 'x-admin-key': key } });
+      if (!res.ok) {
+        sessionStorage.removeItem('adminKey');
+        document.getElementById('login').classList.remove('hidden');
+        document.getElementById('dash').classList.add('hidden');
+        document.getElementById('loginErr').textContent = key ? 'Wrong admin key' : '';
+        return;
+      }
+      ideas = await res.json();
+      document.getElementById('login').classList.add('hidden');
+      document.getElementById('dash').classList.remove('hidden');
+      render();
+    }
+
+    function render() {
+      const count = s => s === 'All' ? ideas.length : ideas.filter(i => i.status === s).length;
+      document.getElementById('stats').innerHTML = STATUSES
+        .map(s => `<div class="stat">${count(s)}<small>${s}</small></div>`).join('');
+      document.getElementById('tabs').innerHTML = STATUSES
+        .map(s => `<button class="tab ${s === filter ? 'active' : ''}" data-s="${s}">${s}</button>`).join('');
+      document.querySelectorAll('.tab').forEach(t => t.onclick = () => { filter = t.dataset.s; render(); });
+
+      const rejected = count('Rejected');
+      document.getElementById('bulk').innerHTML = rejected
+        ? `<button class="tab" onclick="deleteAllRejected()">Delete all ${rejected} rejected</button>` : '';
+
+      const list = filter === 'All' ? ideas : ideas.filter(i => i.status === filter);
+      document.getElementById('list').innerHTML = list.length ? list.map(i => `
+        <div class="item">
+          <div>
+            <h3>${esc(i.title)}<span class="badge ${esc(i.status)}">${esc(i.status)}</span></h3>
+            <div class="meta">${esc(i.category_name)} · ${esc(i.name)}, ${esc(i.college)} · ${esc(i.email)} · ${new Date(i.submitted_on).toLocaleString()}</div>
+            <div class="desc">${esc(i.description)}</div>
+          </div>
+          <div class="actions">
+            <button class="approve" onclick="setStatus(${i.idea_id}, 'Approved')">Approve</button>
+            <button class="reject" onclick="setStatus(${i.idea_id}, 'Rejected')">Reject</button>
+            <button class="reset" onclick="setStatus(${i.idea_id}, 'Pending')">Reset</button>
+            ${i.status === 'Rejected' ? `<button class="del" onclick="deleteIdea(${i.idea_id})">Delete</button>` : ''}
+          </div>
+        </div>`).join('') : '<div class="empty">No ideas in this list.</div>';
+    }
+
+    async function setStatus(id, status) {
+      const res = await fetch(`/admin/ideas/${id}/status`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', 'x-admin-key': key },
+        body: JSON.stringify({ status })
+      });
+      if (res.ok) {
+        ideas.find(i => i.idea_id === id).status = status;
+        render();
+      } else {
+        alert('Could not update status');
+      }
+    }
+
+    async function deleteIdea(id) {
+      if (!confirm('Delete this rejected idea permanently?')) return;
+      const res = await fetch(`/admin/ideas/${id}`, { method: 'DELETE', headers: { 'x-admin-key': key } });
+      if (res.ok) { ideas = ideas.filter(i => i.idea_id !== id); render(); }
+      else alert('Could not delete idea');
+    }
+
+    async function deleteAllRejected() {
+      if (!confirm('Delete ALL rejected ideas permanently?')) return;
+      const res = await fetch('/admin/rejected', { method: 'DELETE', headers: { 'x-admin-key': key } });
+      if (res.ok) { ideas = ideas.filter(i => i.status !== 'Rejected'); render(); }
+      else alert('Could not delete ideas');
+    }
+
+    document.getElementById('loginBtn').onclick = () => {
+      key = document.getElementById('key').value;
+      sessionStorage.setItem('adminKey', key);
+      load();
+    };
+    if (key) load();
+  </script>
+</body>
+</html>
